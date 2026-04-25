@@ -15,6 +15,7 @@ use reqwest::header::HeaderValue;
 use std::sync::LazyLock;
 use std::sync::Mutex;
 use std::sync::RwLock;
+use std::time::Duration;
 
 /// Set this to add a suffix to the User-Agent string.
 ///
@@ -225,12 +226,36 @@ pub fn try_build_reqwest_client() -> Result<reqwest::Client, BuildCustomCaTransp
         // Set UA via dedicated helper to avoid header validation pitfalls
         .user_agent(ua)
         .default_headers(default_headers());
+    builder = disable_reqwest_tcp_user_timeout(builder);
     if is_sandboxed() {
         builder = builder.no_proxy();
     }
     builder = with_chatgpt_cloudflare_cookie_store(builder);
 
     build_reqwest_client_with_custom_ca(builder)
+}
+
+/// Abstraction for applying reqwest's platform-specific TCP user timeout setting.
+trait ReqwestTcpUserTimeoutBuilder: Sized {
+    fn tcp_user_timeout(self, timeout: Option<Duration>) -> Self;
+}
+
+impl ReqwestTcpUserTimeoutBuilder for reqwest::ClientBuilder {
+    #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
+    fn tcp_user_timeout(self, timeout: Option<Duration>) -> Self {
+        reqwest::ClientBuilder::tcp_user_timeout(self, timeout)
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "fuchsia", target_os = "linux")))]
+    fn tcp_user_timeout(self, _timeout: Option<Duration>) -> Self {
+        self
+    }
+}
+
+fn disable_reqwest_tcp_user_timeout<B: ReqwestTcpUserTimeoutBuilder>(builder: B) -> B {
+    // Remote compact can legitimately run without response bytes for longer than reqwest's 30s
+    // Linux TCP_USER_TIMEOUT default.
+    builder.tcp_user_timeout(None)
 }
 
 pub fn default_headers() -> HeaderMap {

@@ -112,6 +112,26 @@ fn test_invalid_suffix_is_sanitized2() {
 }
 
 #[test]
+fn default_client_disables_reqwest_tcp_user_timeout() {
+    #[derive(Default)]
+    struct RecordingBuilder {
+        tcp_user_timeout: Option<Option<std::time::Duration>>,
+    }
+
+    impl super::ReqwestTcpUserTimeoutBuilder for RecordingBuilder {
+        fn tcp_user_timeout(self, timeout: Option<std::time::Duration>) -> Self {
+            Self {
+                tcp_user_timeout: Some(timeout),
+            }
+        }
+    }
+
+    let builder = super::disable_reqwest_tcp_user_timeout(RecordingBuilder::default());
+
+    assert_eq!(builder.tcp_user_timeout, Some(None));
+}
+
+#[test]
 #[cfg(target_os = "macos")]
 fn test_macos() {
     use regex_lite::Regex;
